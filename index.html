@@ -1155,6 +1155,7 @@
                         <button onclick="setStoreFilter('Hulla')" class="px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${storeFilter === 'Hulla' ? 'bg-purple-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'}">حلة ستور (Hulla)</button>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="recalcFromCatalog()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold">🔄 تحديث التكاليف من الكتالوج</button>
                         <input type="text" value="${orderSearchQuery}" oninput="setOrderSearch(this.value)" placeholder="بحث برقم الطلب أو العميل..." class="px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
                         <button onclick="openImportModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
                             <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
@@ -1198,7 +1199,7 @@
                                             <td class="p-3.5 text-xs font-medium text-slate-600 dark:text-slate-300">${o.supplier}</td>
                                             <td class="p-3.5 text-xs">
                                                 <div class="font-bold">${formatCurrency(o.salePrice)}</div>
-                                                <div class="text-[11px] text-slate-400">تكلفة: ${formatCurrency(totalCost)}</div>
+                                                <div class="text-[11px] text-slate-400">تكلفة: ${formatCurrency(totalCost)}${Number(o.costPrice) ? '' : ' ⚠️ بدون تكلفة'}</div>
                                             </td>
                                             <td class="p-3.5">
                                                 <span class="font-black text-xs ${profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}">${profit >= 0 ? '+' : ''}${formatCurrency(profit)}</span>
@@ -2290,6 +2291,17 @@
                         </div>
                     </div>
 
+                    <div class="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-4">
+                        <div><h3 class="text-lg font-black">☁️ المزامنة السحابية (Supabase)</h3>
+                        <p class="text-xs text-slate-500 mt-1">افحص الاتصال أولاً، وبعدها ارفع أو نزّل بياناتك يدوياً. (مفتاح Gemini والمظهر ما يتزامنون)</p></div>
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="runCloudTest()" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-xs font-bold">🔍 فحص الاتصال</button>
+                            <button onclick="manualPush()" class="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold">⬆️ ارفع بيانات هذا الجهاز</button>
+                            <button onclick="manualPull()" class="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">⬇️ نزّل من السحابة</button>
+                        </div>
+                        <div id="cloud-test-out" class="text-xs space-y-1"></div>
+                    </div>
+
                     <!-- النسخ الاحتياطي -->
                     <div class="bg-white dark:bg-slate-900 p-6 rounded-3xl border border-slate-200 dark:border-slate-800 space-y-6">
                         <div>
@@ -2445,7 +2457,7 @@
                             <th class="p-3.5">المنتج</th><th class="p-3.5">المورد</th><th class="p-3.5">التكلفة</th><th class="p-3.5">سعر البيع</th><th class="p-3.5">هامش الربح</th><th class="p-3.5">الطلبات</th><th class="p-3.5"></th></tr></thead>
                         <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                         ${list.map(p => { const m = productMargin(p); return `<tr>
-                            <td class="p-3.5"><div class="font-bold text-xs">${esc(p.name)}</div><span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${p.store === 'NASQ' ? 'bg-sky-100 text-sky-700' : 'bg-purple-100 text-purple-700'}">${storeName(p.store)}</span> <span class="text-[11px] text-slate-500">${esc(p.category)}</span></td>
+                            <td class="p-3.5"><div class="font-bold text-xs">${esc(p.name)}</div><span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${p.store === 'NASQ' ? 'bg-sky-100 text-sky-700' : 'bg-purple-100 text-purple-700'}">${storeName(p.store)}</span> <span class="text-[11px] text-slate-500">${esc(p.category)}</span>${p.sku ? ` <span class="text-[10px] text-slate-400">SKU ${esc(p.sku)}</span>` : ''}</td>
                             <td class="p-3.5 text-xs">${esc(p.supplier)}</td>
                             <td class="p-3.5 text-xs">${formatCurrency(p.costPrice)}<div class="text-[11px] text-slate-400">+شحن ${formatCurrency(p.shippingCost)} + رسوم ${formatCurrency(p.paymentFee)}</div></td>
                             <td class="p-3.5 text-xs font-bold">${formatCurrency(p.salePrice)}</td>
@@ -2473,13 +2485,14 @@
                         ${field('الشحن', 'prd-ship', p?.shippingCost ?? 24, 'number')}${field('رسوم الدفع', 'prd-fee', p?.paymentFee ?? 6, 'number')}
                     </div>
                     ${field('رابط المنتج (اختياري)', 'prd-link', p?.link || '', 'url')}
+                    ${field('رمز المنتج SKU (يربط الطلبات المستوردة من سلة)', 'prd-sku', p?.sku || '')}
                     ${modalFoot}</form>`);
         }
         function saveProductForm(e, id) {
             e.preventDefault();
             const g = i => document.getElementById(i).value;
             const obj = { id: id || 'P-' + Date.now(), store: g('prd-store'), name: g('prd-name').trim(), category: g('prd-cat').trim(), supplier: g('prd-sup').trim(),
-                salePrice: Number(g('prd-sale')), costPrice: Number(g('prd-cost')), shippingCost: Number(g('prd-ship')), paymentFee: Number(g('prd-fee')), link: g('prd-link').trim() };
+                salePrice: Number(g('prd-sale')), costPrice: Number(g('prd-cost')), shippingCost: Number(g('prd-ship')), paymentFee: Number(g('prd-fee')), link: g('prd-link').trim(), sku: g('prd-sku').trim() };
             const i = appState.products.findIndex(x => x.id === id);
             if (i >= 0) appState.products[i] = obj; else appState.products.unshift(obj);
             saveState(); closeModal(); renderContent(); showToast('تم حفظ المنتج ✅');
@@ -2818,6 +2831,236 @@
         // ==========================================
         // المزامنة السحابية (Supabase)
         // ==========================================
+        
+        // ==========================================
+        // استيراد ملفات سلة (طلبات + منتجات) + فحص المزامنة
+        // ==========================================
+        const normSku = v => String(v ?? '').replace(/\.0+$/, '').trim();
+        function cleanKeys(row) { const o = {}; for (const k in row) o[String(k).trim()] = row[k]; return o; }
+        function readSheetFile(file, cb) {
+            const reader = new FileReader(), isCsv = /\.csv$/i.test(file.name), isJson = /\.json$/i.test(file.name);
+            reader.onload = e => {
+                try {
+                    let rows;
+                    if (isJson) { const j = JSON.parse(e.target.result); rows = Array.isArray(j) ? j : (j.orders || j.products || []); }
+                    else {
+                        const wb = isCsv ? XLSX.read(e.target.result, { type: 'string' }) : XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+                        rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+                    }
+                    cb(rows.map(cleanKeys));
+                } catch (err) { showToast('تعذر قراءة الملف، تأكد من صيغته'); }
+            };
+            (isCsv || isJson) ? reader.readAsText(file) : reader.readAsArrayBuffer(file);
+        }
+        const numOf = v => { const n = Number(v); return isNaN(n) ? 0 : n; };
+
+        // ---------- منتجات سلة ----------
+        function sallaProductRow(r) {
+            if (String(r['النوع'] || '').trim() !== 'منتج') return null;
+            const name = String(r['أسم المنتج'] || r['اسم المنتج'] || '').trim(); if (!name) return null;
+            const price = numOf(r['السعر المخفض']) > 0 ? numOf(r['السعر المخفض']) : numOf(r['سعر المنتج']);
+            return { id: '', store: 'Hulla', name, category: String(r['تصنيف المنتج'] || '').trim(), supplier: 'مورد عام', salePrice: price,
+                costPrice: numOf(r['سعر التكلفة']), shippingCost: 0, paymentFee: 0, link: '', sku: normSku(r['رمز المنتج sku']), _salla: true, _status: String(r['حالة المنتج'] || '').trim() };
+        }
+        function productsToImport() {
+            const store = document.getElementById('prd-imp-store')?.value || 'Hulla', avail = document.getElementById('prd-imp-avail')?.checked;
+            return importedProductsPreview.filter(n => !n._salla || !avail || n._status === 'متاح').map(n => n._salla ? { ...n, store } : n);
+        }
+        function findExistingProduct(n) {
+            return appState.products.find(p => p.store === n.store && ((n.sku && p.sku && normSku(p.sku) === n.sku) || ((!n.sku || !p.sku) && p.name.trim() === n.name)));
+        }
+        function openProductImportModal() {
+            importedProductsPreview = [];
+            openModal(modalHead('استيراد المنتجات') + `
+                <div class="space-y-4 text-sm">
+                    <div class="grid grid-cols-2 gap-3 items-end">
+                        <div><label class="block text-[11px] font-bold mb-1">المتجر (لملفات سلة)</label><select id="prd-imp-store" onchange="renderProductPreview()" class="${INP}"><option value="Hulla">حُلَّة</option><option value="NASQ">نَسَق</option></select></div>
+                        <label class="flex items-center gap-2 text-xs font-bold pb-2"><input type="checkbox" id="prd-imp-avail" checked onchange="renderProductPreview()"> المنتجات المتاحة فقط</label>
+                    </div>
+                    <div class="p-4 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+                        <p class="text-xs text-slate-500">ارفع ملف المنتجات المُصدَّر من <b>سلة</b> (CSV أو Excel) مباشرة، أو ملف بصيغة نموذجنا، أو JSON</p>
+                        <div class="flex flex-wrap justify-center gap-2">
+                            <label class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer">اختيار ملف<input type="file" accept=".xlsx,.xls,.csv,.json" onchange="handleProductFile(event)" class="hidden"></label>
+                            <button type="button" onclick="downloadProductTemplate()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">تحميل نموذج Excel</button>
+                        </div>
+                    </div>
+                    <div><label class="block text-xs font-bold mb-1">أو الصق (سطر لكل منتج): المتجر | المنتج | التصنيف | المورد | سعر البيع | التكلفة | الشحن | الرسوم</label>
+                        <textarea id="prd-paste" rows="2" class="${INP} text-xs"></textarea>
+                        <button type="button" onclick="parsePastedProducts()" class="mt-1.5 px-3 py-1.5 rounded-lg bg-brand-50 dark:bg-brand-950 text-brand-600 dark:text-brand-300 text-xs font-bold">معاينة</button></div>
+                    <div id="prd-preview" class="text-xs text-slate-500"></div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">إغلاق</button>
+                        <button type="button" id="prd-confirm" onclick="confirmProductImport()" disabled class="px-5 py-2 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-xs font-bold">اعتماد الاستيراد</button></div>
+                </div>`);
+        }
+        function handleProductFile(ev) {
+            const file = ev.target.files[0]; if (!file) return;
+            readSheetFile(file, rows => {
+                const salla = rows.length && ('أسم المنتج' in rows[0] || 'اسم المنتج' in rows[0]) && 'النوع' in rows[0];
+                importedProductsPreview = salla ? rows.map(sallaProductRow).filter(Boolean) : rows.map(normalizeProductRow).filter(Boolean);
+                renderProductPreview();
+            });
+        }
+        function renderProductPreview() {
+            const area = document.getElementById('prd-preview'), btn = document.getElementById('prd-confirm'); if (!area) return;
+            const list = productsToImport();
+            if (!list.length) { area.innerHTML = '<p class="text-rose-500">لم يتم العثور على منتجات صالحة.</p>'; btn.disabled = true; return; }
+            const upd = list.filter(findExistingProduct).length, noCost = list.filter(n => !n.costPrice && !(findExistingProduct(n)?.costPrice)).length;
+            area.innerHTML = `<div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-300">تم التعرف على <b>${list.length}</b> منتج: <b>${list.length - upd}</b> جديد و <b>${upd}</b> موجود (يتحدث السعر والتصنيف فقط ولا تُمسح تكلفتك ولا مورّدك).</div>
+                ${noCost ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300">⚠️ ${noCost} منتج بدون سعر تكلفة، وملف سلة ما فيه تكلفة. حدّدها بعد الاستيراد لتظهر أرباحك صحيحة.</div>` : ''}
+                <div class="mt-2 space-y-1">${list.slice(0, 5).map(n => `<div>• ${esc(n.name)} — ${formatCurrency(n.salePrice)}</div>`).join('')}${list.length > 5 ? `<div>... و ${list.length - 5} أخرى</div>` : ''}</div>`;
+            btn.disabled = false;
+        }
+        function confirmProductImport() {
+            let added = 0, updated = 0;
+            productsToImport().forEach((n, i) => {
+                const ex = findExistingProduct(n), { _salla, _status, ...clean } = n;
+                if (ex) { if (_salla) Object.assign(ex, { salePrice: n.salePrice, category: n.category || ex.category, sku: n.sku || ex.sku, costPrice: ex.costPrice || n.costPrice }); else Object.assign(ex, { ...clean, id: ex.id }); updated++; }
+                else { appState.products.unshift({ ...clean, id: 'P-' + Date.now() + '-' + i }); added++; }
+            });
+            saveState(); closeModal(); renderContent(); showToast(`تمت إضافة ${added} وتحديث ${updated} منتج 🎉`);
+        }
+
+        // ---------- طلبات سلة ----------
+        function mapSallaStatus(st) {
+            if (/ملغ|مسترج|مرتجع/.test(st)) return 'ملغي';
+            if (/تم التوصيل|مكتمل/.test(st)) return 'مكتمل';
+            if (/توصيل|شحن/.test(st)) return 'تم الشحن';
+            if (/تنفيذ|تجهيز|معالجة/.test(st)) return 'قيد التجهيز';
+            return 'جديد';
+        }
+        function parseSallaItems(row) {
+            try { const j = JSON.parse(String(row['skus_json'] || '').trim()); if (Array.isArray(j) && j.length) return j.map(x => ({ name: String(x[0]), qty: Number(x[1]) || 1, sku: normSku(x[2]) })); } catch (e) {}
+            const out = [], t = String(row['اسماء المنتجات مع SKU'] || ''), re = /\(SKU:\s*([^)]*)\)([\s\S]*?)\(Qty:\s*(\d+)\)/g; let m;
+            while ((m = re.exec(t))) out.push({ name: m[2].trim().replace(/^'|'$/g, ''), qty: +m[3], sku: normSku(m[1]) });
+            return out;
+        }
+        function mergeItems(items) {
+            const m = {};
+            items.forEach(i => { const k = (i.sku || '') + '|' + i.name; if (m[k]) m[k].qty += i.qty; else m[k] = { ...i }; });
+            return Object.values(m);
+        }
+        function sallaOrderRow(r) {
+            const id = String(r['رقم الطلب'] || '').trim(); if (!id) return null;
+            const items = mergeItems(parseSallaItems(r));
+            const product = items.length ? items.map(i => i.name + (i.qty > 1 ? ' ×' + i.qty : '')).join(' + ') : String(r['اسماء المنتجات مع SKU'] || 'منتج سلة').slice(0, 90);
+            return { id, store: 'Hulla', customer: String(r['اسم العميل'] || 'عميل').trim(), product, supplier: 'مورد عام', salePrice: numOf(r['إجمالي المبيعات']) || numOf(r['مجموع السلة']),
+                costPrice: 0, shippingCost: 0, paymentFee: numOf(r['عمولة الدفع عند الاستلام']), status: mapSallaStatus(String(r['حالة الطلب'] || '')), supplierApproved: false,
+                date: String(r['تاريخ الطلب'] || '').slice(0, 10) || todayStr(), items, _salla: true };
+        }
+        function applyCatalog(o) {
+            let cost = 0, ship = 0, fee = 0, sup = null, pid = '', matched = 0;
+            (o.items || []).forEach(it => {
+                const sku = normSku(it.sku);
+                const p = appState.products.find(x => x.store === o.store && ((sku && normSku(x.sku) === sku) || x.name.trim() === String(it.name).trim()));
+                if (p) { matched++; cost += Number(p.costPrice) * it.qty; ship = Math.max(ship, Number(p.shippingCost)); fee = Math.max(fee, Number(p.paymentFee)); sup = sup || p.supplier; pid = pid || p.id; }
+            });
+            o.costPrice = cost; o.shippingCost = ship; if (fee > 0) o.paymentFee = fee; if (sup) o.supplier = sup; if (pid) o.productId = pid; o._matched = matched;
+            return o;
+        }
+        function recalcFromCatalog() {
+            let n = 0;
+            appState.orders.forEach(o => { if (o.items && o.items.length) { applyCatalog(o); delete o._matched; n++; } });
+            saveState(); renderContent(); showToast(`تم تحديث تكاليف ${n} طلب من الكتالوج 🔄`);
+        }
+        function openImportModal() {
+            importedOrdersPreview = [];
+            openModal(modalHead('استيراد وإرفاق الطلبات') + `
+                <div class="space-y-4 text-sm">
+                    <div><label class="block text-[11px] font-bold mb-1">المتجر (لملفات سلة)</label><select id="imp-ord-store" onchange="renderImportPreview()" class="${INP}"><option value="Hulla">حُلَّة</option><option value="NASQ">نَسَق</option></select></div>
+                    <div class="p-4 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 text-center space-y-2">
+                        <p class="text-xs text-slate-500">ارفع ملف الطلبات المُصدَّر من <b>سلة</b> (Excel أو CSV) مباشرة، أو ملف بصيغة نموذجنا، أو JSON</p>
+                        <div class="flex flex-wrap justify-center gap-2">
+                            <label class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold cursor-pointer">اختيار ملف من الجهاز<input type="file" accept=".xlsx,.xls,.csv,.json" onchange="handleOrderFileUpload(event)" class="hidden"></label>
+                            <button type="button" onclick="downloadSampleExcel()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">تحميل نموذج Excel</button>
+                        </div>
+                    </div>
+                    <div><label class="block text-xs font-bold mb-1">أو الصق بيانات الطلبات:</label>
+                        <textarea id="quick-paste-orders" rows="2" placeholder="نسق | سارة محمد | مبخرة | مورد جدة | 149 | 45 | 24" class="${INP} text-xs"></textarea>
+                        <button type="button" onclick="parsePastedOrders()" class="mt-1.5 px-3 py-1.5 rounded-lg bg-brand-50 dark:bg-brand-950 text-brand-600 dark:text-brand-300 text-xs font-bold">معاينة النص الملصوق</button></div>
+                    <div id="import-preview-area" class="text-xs text-slate-500"></div>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">إغلاق</button>
+                        <button type="button" id="confirm-import-btn" onclick="confirmImportedOrders()" disabled class="px-5 py-2 rounded-xl bg-emerald-600 disabled:opacity-40 text-white text-xs font-bold">اعتماد وإضافة الطلبات</button></div>
+                </div>`);
+        }
+        function handleOrderFileUpload(ev) {
+            const file = ev.target.files[0]; if (!file) return;
+            readSheetFile(file, rows => {
+                const salla = rows.length && 'رقم الطلب' in rows[0] && ('اسماء المنتجات مع SKU' in rows[0] || 'skus_json' in rows[0]);
+                importedOrdersPreview = salla ? rows.map(sallaOrderRow).filter(Boolean) : rows.map(normalizeImportedRow);
+                renderImportPreview();
+            });
+        }
+        function renderImportPreview() {
+            const area = document.getElementById('import-preview-area'), btn = document.getElementById('confirm-import-btn'); if (!area) return;
+            const list = importedOrdersPreview;
+            if (!list.length) { area.innerHTML = '<p class="text-rose-500">لم يتم العثور على صفوف صالحة.</p>'; btn.disabled = true; return; }
+            if (list.some(o => o._salla)) {
+                const store = document.getElementById('imp-ord-store')?.value || 'Hulla';
+                const tmp = list.map(o => applyCatalog({ ...o, store }));
+                const dup = list.filter(o => appState.orders.some(x => x.id === o.id)).length, noCost = tmp.filter(o => !o.costPrice).length;
+                area.innerHTML = `<div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-300">طلبات سلة: <b>${list.length}</b> (منها <b>${dup}</b> موجودة مسبقاً وتتحدث حالتها فقط). المطابقة مع كتالوج المنتجات: <b>${tmp.filter(o => o._matched > 0).length}</b> طلب.</div>
+                    ${noCost ? `<div class="mt-2 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300">⚠️ ${noCost} طلب بدون تكلفة (منتجه غير موجود في الكتالوج أو تكلفته صفر). استورد المنتجات وحدد تكلفتها، ثم اضغط "تحديث التكاليف من الكتالوج" في صفحة الطلبات.</div>` : ''}`;
+            } else {
+                area.innerHTML = `<div class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-300">تم التعرف على <b>${list.length}</b> طلبات بصافي ربح متوقع: <b>${formatCurrency(list.reduce((s, o) => s + calcOrderNetProfit(o), 0))}</b></div>`;
+            }
+            btn.disabled = false;
+        }
+        function confirmImportedOrders() {
+            if (!importedOrdersPreview.length) return;
+            const store = document.getElementById('imp-ord-store')?.value || 'Hulla'; let added = 0, upd = 0;
+            importedOrdersPreview.forEach(o => {
+                if (o._salla) { o.store = store; applyCatalog(o); } else fillFromCatalog(o);
+                const ex = appState.orders.find(x => x.id === o.id);
+                if (ex) { ex.status = o.status; upd++; }
+                else { const { _salla, _matched, ...c } = o; appState.orders.unshift(c); added++; }
+            });
+            saveState(); closeModal(); renderContent(); showToast(`تمت إضافة ${added} وتحديث ${upd} طلب 🎉`);
+        }
+
+        // ---------- فحص المزامنة ----------
+        var lastCloudErr = null;
+        async function cloudErr(r) { let t = ''; try { t = await r.text(); } catch (e) {} const e = new Error(r.status + ' ' + t.slice(0, 300)); e.status = r.status; e.body = t; return e; }
+        function cloudHint(e) {
+            const b = String((e && e.body) || (e && e.message) || '');
+            if ((e && e.status === 404) || /schema cache|does not exist|PGRST205|42P01/.test(b)) return 'جدول app_state غير موجود';
+            if ((e && (e.status === 401 || e.status === 403)) || /row-level security|42501|permission/i.test(b)) return 'مرفوض من Supabase (المفتاح أو الـ policy)';
+            if (!e || !e.status) return 'تعذر الاتصال بالسحابة (إنترنت أو حجب)';
+            return 'خطأ ' + e.status;
+        }
+        function showCloudDetail() {
+            openModal(modalHead('حالة المزامنة') + `<div class="space-y-3 text-sm"><p class="font-bold">${lastCloudErr ? esc(cloudHint(lastCloudErr)) : 'لا توجد أخطاء مسجلة.'}</p>${lastCloudErr ? `<pre class="text-[11px] whitespace-pre-wrap bg-slate-100 dark:bg-slate-800 p-2 rounded-xl">${esc(lastCloudErr.body || lastCloudErr.message)}</pre>` : ''}<button onclick="closeModal();switchTab('settings')" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-xs font-bold">فتح فحص المزامنة في الإعدادات</button></div>`);
+        }
+        function diagOut(h) { const el = document.getElementById('cloud-test-out'); if (el) el.innerHTML = h; }
+        async function runCloudTest() {
+            const L = [], add = (ok, t) => { L.push(`<div class="${ok ? 'text-emerald-600' : 'text-rose-600'}">${ok ? '✅' : '❌'} ${t}</div>`); diagOut(L.join('')); };
+            diagOut('جاري الفحص...');
+            try {
+                const r = await fetch(CLOUD_URL + '/rest/v1/app_state?select=id&limit=1', { headers: cloudHeaders() }), t = await r.text();
+                if (r.ok) add(true, 'القراءة من جدول app_state تعمل');
+                else { add(false, 'القراءة فشلت: ' + r.status + ' ' + esc(t.slice(0, 200))); add(false, cloudHint({ status: r.status, body: t })); return; }
+            } catch (e) { add(false, 'تعذر الوصول لـ Supabase: ' + esc(e.message)); return; }
+            try {
+                const r = await fetch(CLOUD_URL + '/rest/v1/app_state', { method: 'POST', headers: cloudHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ id: '_test', data: { t: Date.now() } }) }), t = await r.text();
+                if (r.ok) add(true, 'الكتابة تعمل');
+                else { add(false, 'الكتابة فشلت: ' + r.status + ' ' + esc(t.slice(0, 200))); add(false, cloudHint({ status: r.status, body: t })); return; }
+            } catch (e) { add(false, 'فشلت الكتابة: ' + esc(e.message)); return; }
+            try { await fetch(CLOUD_URL + '/rest/v1/app_state?id=eq._test', { method: 'DELETE', headers: cloudHeaders() }); } catch (e) {}
+            add(true, 'كل شي سليم، استخدم الأزرار تحت لرفع أو سحب بياناتك.');
+        }
+        async function manualPush() {
+            try { cloudReady = true; localStorage.setItem(STORAGE_KEY + '_ts', new Date().toISOString()); await cloudPush(); setSyncBadge('ok', '☁️ متزامن'); diagOut('<div class="text-emerald-600">✅ تم رفع بيانات هذا الجهاز للسحابة</div>'); }
+            catch (e) { lastCloudErr = e; setSyncBadge('err', '⚠️ ' + cloudHint(e)); diagOut(`<div class="text-rose-600">❌ ${esc(cloudHint(e))}<br>${esc(e.body || e.message)}</div>`); }
+        }
+        async function manualPull() {
+            try {
+                const row = await cloudFetch();
+                if (!row) { diagOut('<div class="text-amber-600">لا توجد بيانات على السحابة بعد، ارفع من الجهاز الأول.</div>'); return; }
+                cloudReady = true; adoptCloud(row); dailyReset(); diagOut('<div class="text-emerald-600">✅ تم تنزيل البيانات من السحابة</div>');
+            } catch (e) { lastCloudErr = e; setSyncBadge('err', '⚠️ ' + cloudHint(e)); diagOut(`<div class="text-rose-600">❌ ${esc(cloudHint(e))}<br>${esc(e.body || e.message)}</div>`); }
+        }
+
         var CLOUD_URL = 'https://soiujqwsyuedlegzpsho.supabase.co';
         var CLOUD_KEY = 'sb_publishable_QkA5hNL7ddoHLU9a0XsT4A_HBbJNo-q';
         var cloudReady = false, cloudTimer = null;
@@ -2827,15 +3070,15 @@
             let el = document.getElementById('sync-badge');
             if (!el) {
                 el = document.createElement('div'); el.id = 'sync-badge';
-                el.style.cssText = 'position:fixed;bottom:10px;right:10px;z-index:60;font:700 11px Tajawal,sans-serif;padding:4px 10px;border-radius:999px;color:#fff;opacity:.9;pointer-events:none';
+                el.style.cssText = 'position:fixed;bottom:10px;right:10px;z-index:60;font:700 11px Tajawal,sans-serif;padding:4px 10px;border-radius:999px;color:#fff;opacity:.95;cursor:pointer';
                 document.body.appendChild(el);
             }
-            el.textContent = msg;
+            el.textContent = msg; el.onclick = showCloudDetail;
             el.style.background = state === 'ok' ? '#059669' : state === 'err' ? '#e11d48' : '#475569';
         }
         async function cloudFetch() {
             const r = await fetch(CLOUD_URL + '/rest/v1/app_state?id=eq.main&select=data,updated_at', { headers: cloudHeaders() });
-            if (!r.ok) throw new Error(String(r.status));
+            if (!r.ok) throw await cloudErr(r);
             const j = await r.json();
             return j[0] || null;
         }
@@ -2845,7 +3088,7 @@
                 method: 'POST', headers: cloudHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
                 body: JSON.stringify({ id: 'main', data, updated_at: localTs() || new Date().toISOString() })
             });
-            if (!r.ok) throw new Error(String(r.status));
+            if (!r.ok) throw await cloudErr(r);
         }
         function scheduleCloudPush() {
             clearTimeout(cloudTimer);
@@ -2853,7 +3096,7 @@
         }
         async function pushNow() {
             try { setSyncBadge('busy', '☁️ جاري الحفظ...'); await cloudPush(); setSyncBadge('ok', '☁️ متزامن'); }
-            catch (e) { setSyncBadge('err', e.message === '404' ? '⚠️ جدول app_state غير موجود' : '⚠️ لم يُحفظ في السحابة'); }
+            catch (e) { lastCloudErr = e; setSyncBadge('err', '⚠️ ' + cloudHint(e)); }
         }
         function adoptCloud(row) {
             const keep = { geminiApiKey: appState.geminiApiKey || '', theme: appState.theme };
@@ -2889,7 +3132,7 @@
                 if (rt > lt) { adoptCloud(row); dailyReset(); }
                 else if (lt > rt) { await pushNow(); }
                 else setSyncBadge('ok', '☁️ متزامن');
-            } catch (e) { setSyncBadge('err', e.message === '404' ? '⚠️ شغّل SQL لإنشاء جدول app_state' : '⚠️ بدون اتصال بالسحابة'); }
+            } catch (e) { lastCloudErr = e; setSyncBadge('err', '⚠️ ' + cloudHint(e)); }
         }
         document.addEventListener('visibilitychange', async () => {
             if (document.visibilityState !== 'visible' || !cloudReady) return;
